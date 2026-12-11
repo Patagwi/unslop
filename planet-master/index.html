@@ -73,6 +73,9 @@
             <button class="btn btn-ghost" data-goto="screen-credit">
               <span class="btn-en">CREDIT</span><span class="btn-th">ข้อมูลผู้จัดทำ</span>
             </button>
+            <button class="btn btn-ghost btn-gold" data-action="leaderboard">
+              <span class="btn-en">LEADERBOARD</span><span class="btn-th">ตารางอันดับคะแนน</span>
+            </button>
           </nav>
 
           <div id="best-score-box" class="best-box">
@@ -103,6 +106,7 @@
           <li><b>เมื่อตอบผิด</b> ระบบจะแสดงคำตอบที่ถูกต้องพร้อมคำอธิบายทางวิทยาศาสตร์</li>
           <li><b>เมื่อทำครบทุกด่าน</b> ระบบจะรวมคะแนน แสดงเวลาที่ใช้ และประเมินระดับของคุณ</li>
           <li><b>คะแนนเต็มทั้งหมด 100 คะแนน</b> คะแนนสูงสุดจะถูกบันทึกไว้ในเครื่องของคุณ</li>
+          <li><b>ลงชื่อก่อนเล่น</b> (ชื่อ นามสกุล ห้อง) เมื่อเล่นจบ คะแนนจะขึ้นใน <b>ตารางอันดับ (LEADERBOARD)</b> ให้ทุกคนดูได้ ถ้าเล่นหลายครั้ง ระบบจะเก็บคะแนนที่ดีที่สุดของแต่ละคน</li>
         </ol>
 
         <div class="mission-grid">
@@ -178,12 +182,89 @@
       </div>
     </section>
 
+
+    <!-- ===================== ลงชื่อผู้เล่น ===================== -->
+    <section id="screen-register" class="screen" aria-labelledby="reg-title">
+      <div class="panel reg-panel">
+        <p class="kicker">PILOT REGISTRATION</p>
+        <h2 id="reg-title" class="section-title">ลงทะเบียนนักบิน <span>กรอกข้อมูลก่อนเริ่มภารกิจ เพื่อบันทึกคะแนนลงตารางอันดับ</span></h2>
+        <form id="reg-form" class="reg-form" novalidate autocomplete="off">
+          <div class="field">
+            <label for="reg-first">ชื่อ</label>
+            <input id="reg-first" name="first" type="text" maxlength="40" placeholder="เช่น สมชาย" required>
+          </div>
+          <div class="field">
+            <label for="reg-last">นามสกุล</label>
+            <input id="reg-last" name="last" type="text" maxlength="40" placeholder="เช่น ใจดี" required>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="reg-grade">ระดับชั้น</label>
+              <select id="reg-grade" name="grade" required>
+                <option value="">เลือกชั้น</option>
+                <option>ม.1</option><option>ม.2</option><option>ม.3</option>
+                <option>ม.4</option><option>ม.5</option><option>ม.6</option>
+                <option value="อื่น ๆ">อื่น ๆ</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="reg-room">ห้อง</label>
+              <input id="reg-room" name="room" type="number" inputmode="numeric" min="1" max="99" placeholder="เช่น 2" required>
+            </div>
+          </div>
+          <p id="reg-error" class="form-error hidden" role="alert"></p>
+          <p class="reg-note">ชื่อ นามสกุล ห้อง และคะแนนของคุณ <b>จะแสดงให้ผู้เล่นคนอื่นเห็น</b> ในตารางอันดับ</p>
+          <div class="actions">
+            <button type="button" class="btn btn-ghost" data-goto="screen-home"><span class="btn-en">BACK</span><span class="btn-th">กลับหน้าแรก</span></button>
+            <button type="submit" class="btn btn-primary"><span class="btn-en">LAUNCH MISSION</span><span class="btn-th">เริ่มภารกิจ</span></button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- ===================== LEADERBOARD ===================== -->
+    <section id="screen-leaderboard" class="screen" aria-labelledby="lb-title">
+      <div class="panel panel-wide">
+        <p class="kicker">HALL OF FAME</p>
+        <h2 id="lb-title" class="section-title">LEADERBOARD <span>ตารางอันดับคะแนน</span></h2>
+        <p id="lb-status" class="lb-status" role="status" aria-live="polite">กำลังโหลดตารางคะแนน…</p>
+
+        <div class="lb-tools">
+          <div class="field">
+            <label for="lb-room">กรองตามห้อง</label>
+            <select id="lb-room"><option value="">ทุกห้อง</option></select>
+          </div>
+          <div class="field grow">
+            <label for="lb-search">ค้นหาชื่อ</label>
+            <input id="lb-search" type="search" placeholder="พิมพ์ชื่อหรือนามสกุล">
+          </div>
+        </div>
+
+        <div id="lb-podium" class="podium"></div>
+        <div class="lb-table-wrap">
+          <table class="lb-table">
+            <thead><tr><th class="c-rank">อันดับ</th><th>ชื่อ – นามสกุล</th><th class="c-room">ห้อง</th><th class="c-score">คะแนน</th><th class="c-time">เวลา</th><th class="c-plays">เล่น</th></tr></thead>
+            <tbody id="lb-body"></tbody>
+          </table>
+        </div>
+        <p id="lb-empty" class="lb-empty hidden">ยังไม่มีคะแนนในตาราง — มาเป็นคนแรกกันเลย!</p>
+        <p class="data-note">เรียงตามคะแนนที่ดีที่สุดของแต่ละคน ถ้าคะแนนเท่ากัน คนที่ใช้เวลาน้อยกว่าจะได้อันดับดีกว่า</p>
+
+        <div class="actions">
+          <button class="btn btn-ghost" data-action="home"><span class="btn-en">BACK TO HOME</span><span class="btn-th">กลับหน้าแรก</span></button>
+          <button id="lb-copy" class="btn btn-ghost"><span class="btn-en">COPY TABLE</span><span class="btn-th">คัดลอกตาราง</span></button>
+          <button class="btn btn-primary" data-action="start"><span class="btn-en">PLAY</span><span class="btn-th">เล่นเกม</span></button>
+        </div>
+      </div>
+    </section>
+
     <!-- ===================== MISSION MAP ===================== -->
     <section id="screen-map" class="screen" aria-labelledby="map-title">
       <div class="panel panel-wide">
         <p class="kicker">MISSION CONTROL</p>
         <h2 id="map-title" class="section-title">MISSION MAP <span>แผนที่ภารกิจ</span></h2>
         <p class="section-lead">ทำภารกิจตามลำดับ ภารกิจถัดไปจะปลดล็อกเมื่อทำภารกิจก่อนหน้าเสร็จ</p>
+        <p class="pilot-tag">นักบิน: <b id="map-pilot">—</b></p>
         <div id="map-list" class="map-list"></div>
       </div>
     </section>
@@ -315,6 +396,8 @@
           </div>
         </div>
 
+        <div id="result-save" class="save-box" role="status" aria-live="polite"></div>
+
         <div class="result-stats">
           <div class="stat"><span class="stat-label">เวลาที่ใช้</span><span id="result-time" class="stat-value mono">00:00</span></div>
           <div class="stat"><span class="stat-label">คะแนนสูงสุดที่บันทึกไว้</span><span id="result-best" class="stat-value">—</span></div>
@@ -324,6 +407,7 @@
 
         <div class="actions">
           <button class="btn btn-ghost" data-action="home"><span class="btn-en">BACK TO HOME</span><span class="btn-th">กลับหน้าแรก</span></button>
+          <button class="btn btn-ghost btn-gold" data-action="leaderboard"><span class="btn-en">LEADERBOARD</span><span class="btn-th">ดูตารางอันดับ</span></button>
           <button class="btn btn-primary" data-action="start"><span class="btn-en">PLAY AGAIN</span><span class="btn-th">เล่นใหม่</span></button>
         </div>
       </div>

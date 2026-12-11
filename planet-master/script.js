@@ -304,6 +304,9 @@ const RANKS = [
 ];
 const STORAGE_KEY = 'planetMaster.highScore.v1';
 const SOUND_KEY = 'planetMaster.sound';
+const PLAYER_KEY = 'planetMaster.lastPlayer.v1';
+const LOCAL_BOARD_KEY = 'planetMaster.localBoard.v1';
+const BOARD_COLLECTION = 'scores';
 
 /* ---------------------------------------------------------
    6) สถานะเกม
@@ -315,6 +318,7 @@ const state = {
   endTime: 0,
   timerId: null,
   current: -1,                         // ด่านที่กำลังเล่น
+  player: null,                        // { first, last, room }
   // ด่าน 1
   order: [], orderSubmitted: false, orderSelected: null,
   // ด่าน 2
@@ -469,8 +473,10 @@ function resetGameState() {
   $('#hud-time').textContent = '00:00';
 }
 function startGame() {
+  if (!state.player) { showRegister(); return; }
   resetGameState();
   state.active = true;
+  $('#map-pilot').textContent = `${state.player.first} ${state.player.last} (${state.player.room})`;
   startTimer();
   updateHUD();
   renderMap();
@@ -1078,6 +1084,7 @@ function showResult() {
 
   state.active = false;     // จบรอบแล้ว: ปิดการให้คะแนนเพิ่ม
   showScreen('screen-result');
+  saveToBoard(total, time);
 
   // แอนิเมชันวงแหวนคะแนน และแถบคะแนน
   requestAnimationFrame(() => {
@@ -1248,8 +1255,9 @@ function bindEvents() {
     const act = e.target.closest('[data-action]');
     if (!act) return;
     const a = act.dataset.action;
-    if (a === 'start') { Sound.click(); startGame(); }
+    if (a === 'start') { Sound.click(); showRegister(); }
     else if (a === 'home') { Sound.click(); goHome(); }
+    else if (a === 'leaderboard') { Sound.click(); showLeaderboard(); }
     else if (a === 'quit') { requestQuit(); }
   });
 
@@ -1297,6 +1305,17 @@ function bindEvents() {
     }
   });
 
+  // ลงทะเบียน / ตารางอันดับ
+  $('#reg-form').addEventListener('submit', submitRegister);
+  $$('#reg-form input, #reg-form select').forEach(el => el.addEventListener('input', () => el.classList.remove('invalid')));
+  $('#lb-room').addEventListener('change', renderLeaderboard);
+  $('#lb-search').addEventListener('input', renderLeaderboard);
+  $('#lb-copy').addEventListener('click', copyLeaderboard);
+  $('#lb-body').addEventListener('click', e => {
+    const b = e.target.closest('.del-btn');
+    if (b) deleteBoardEntry(b.dataset.doc, b.dataset.key);
+  });
+
   // เสียง
   $('#sound-toggle').addEventListener('click', () => {
     Sound.enabled = !Sound.enabled;
@@ -1311,6 +1330,334 @@ function bindEvents() {
   });
 }
 
+
+/* ---------------------------------------------------------
+   22.5) ลงทะเบียนผู้เล่น
+   --------------------------------------------------------- */
+function cleanText(v, max) {
+  return String(v || '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+function showRegister() {
+  let last = state.player;
+  if (!last) { try { last = JSON.parse(localStorage.getItem(PLAYER_KEY)); } catch (_) { last = null; } }
+  const f = $('#reg-form');
+  f.reset();
+  $('#reg-error').classList.add('hidden');
+  $$('.invalid', f).forEach(el => el.classList.remove('invalid'));
+  if (last && last.first) {
+    $('#reg-first').value = last.first;
+    $('#reg-last').value = last.last || '';
+    const m = /^(.*)\/(\d+)$/.exec(last.room || '');
+    if (m) { $('#reg-grade').value = m[1]; $('#reg-room').value = m[2]; }
+  }
+  showScreen('screen-register');
+}
+function submitRegister(e) {
+  e.preventDefault();
+  const first = cleanText($('#reg-first').value, 40);
+  const last = cleanText($('#reg-last').value, 40);
+  const grade = $('#reg-grade').value;
+  const roomNo = parseInt($('#reg-room').value, 10);
+  const errs = [];
+  const mark = (id, bad) => $(id).classList.toggle('invalid', bad);
+  mark('#reg-first', !first); if (!first) errs.push('ชื่อ');
+  mark('#reg-last', !last); if (!last) errs.push('นามสกุล');
+  mark('#reg-grade', !grade); if (!grade) errs.push('ระดับชั้น');
+  const roomBad = !(roomNo >= 1 && roomNo <= 99);
+  mark('#reg-room', roomBad); if (roomBad) errs.push('ห้อง (ตัวเลข 1–99)');
+  const errBox = $('#reg-error');
+  if (errs.length) {
+    errBox.textContent = 'กรุณากรอก: ' + errs.join(', ');
+    errBox.classList.remove('hidden');
+    Sound.wrong();
+    const firstBad = $('#reg-form .invalid'); if (firstBad) firstBad.focus();
+    return;
+  }
+  errBox.classList.add('hidden');
+  state.player = { first, last, room: `${grade}/${roomNo}` };
+  try { localStorage.setItem(PLAYER_KEY, JSON.stringify(state.player)); } catch (_) {}
+  Sound.click();
+  startGame();
+}
+const playerKey = p => [p.first, p.last, p.room].map(x => String(x).toLowerCase().replace(/\s+/g, ' ').trim()).join('|');
+
+/* ---------------------------------------------------------
+   22.6) ตารางอันดับ (Leaderboard)
+   ออนไลน์: เมื่อเปิดผ่านลิงก์ Claude จะใช้ฐานข้อมูลร่วม (db) ทุกคนเห็นคะแนนเดียวกัน
+            โครงสร้าง: scores/<id ผู้ใช้> = { entries: { <ชื่อ|นามสกุล|ห้อง>: {...} } }
+   ในเครื่อง: เมื่อเปิดไฟล์ index.html โดยตรง จะเก็บใน localStorage ของเครื่องนั้น
+   --------------------------------------------------------- */
+const Board = {
+  mode: 'pending',     // 'pending' | 'online' | 'local'
+  db: null, uid: null, isAdmin: false, readOnly: false,
+  docs: {},            // online: docId -> entries
+  loaded: false, error: '',
+  ready: null,
+  init() {
+    this.ready = (async () => {
+      const api = window.claude;
+      if (!api || typeof api.use !== 'function') { this.toLocal(); return; }
+      const timeout = ms => new Promise(r => setTimeout(() => r(null), ms));
+      const db = await Promise.race([api.use('db').catch(() => null), timeout(15000)]);
+      if (!db) { this.toLocal(); return; }
+      this.db = db;
+      this.mode = 'online';
+      try {
+        const user = await Promise.race([api.use('user').catch(() => null), timeout(8000)]);
+        if (user) {
+          this.uid = await user.id();
+          this.isAdmin = !!(await user.canEdit());
+          if ((await user.can('data.write')) === false && !this.isAdmin) this.readOnly = true;
+        }
+      } catch (_) {}
+      this.subscribe();
+    })();
+    return this.ready;
+  },
+  toLocal() { this.mode = 'local'; this.loaded = true; this.refresh(); },
+  subscribe() {
+    const timer = setTimeout(() => { if (!this.loaded) { this.error = 'ยังเชื่อมต่อฐานข้อมูลไม่ได้ ข้อมูลอาจยังไม่ครบ'; this.refresh(); } }, 10000);
+    this.db.collection(BOARD_COLLECTION).onSnapshot(snap => {
+      const docs = {};
+      snap.docs.forEach(d => { const data = d.data(); if (data && data.entries && typeof data.entries === 'object') docs[d.id] = data.entries; });
+      this.docs = docs;
+      if (!snap.metadata.fromCache) { this.loaded = true; this.error = ''; clearTimeout(timer); }
+      this.refresh();
+    }, err => {
+      clearTimeout(timer);
+      this.loaded = true;
+      this.error = 'โหลดตารางออนไลน์ไม่ได้ (' + (err && err.code || 'error') + ') — แสดงคะแนนในเครื่องนี้แทน';
+      this.mode = 'local';
+      this.refresh();
+    });
+  },
+  localEntries() {
+    try { const v = JSON.parse(localStorage.getItem(LOCAL_BOARD_KEY)); return v && typeof v === 'object' ? v : {}; } catch (_) { return {}; }
+  },
+  // รวมทุกแถวเป็นรายการเดียว (เก็บผลดีที่สุดของแต่ละคน)
+  rows() {
+    const sources = this.mode === 'online' ? this.docs : { local: this.localEntries() };
+    const best = new Map();
+    for (const docId in sources) {
+      const entries = sources[docId];
+      for (const key in entries) {
+        const r = sanitizeEntry(entries[key]);
+        if (!r) continue;
+        r.doc = docId; r.key = key;
+        const k = playerKey(r);
+        const cur = best.get(k);
+        if (!cur) best.set(k, r);
+        else if (better(r, cur)) best.set(k, Object.assign(r, { plays: Math.max(r.plays, cur.plays) }));
+      }
+    }
+    return [...best.values()].sort((a, b) => b.score - a.score || a.time - b.time || a.date.localeCompare(b.date));
+  },
+  refresh() {
+    if ($('#screen-leaderboard').classList.contains('active')) renderLeaderboard();
+  }
+};
+function better(a, b) { return a.score > b.score || (a.score === b.score && a.time < b.time); }
+function sanitizeEntry(e) {
+  if (!e || typeof e !== 'object') return null;
+  const score = Number(e.score), time = Number(e.time);
+  if (!isFinite(score) || score < 0 || score > 100 || !isFinite(time) || time < 0) return null;
+  const first = cleanText(e.first, 40), last = cleanText(e.last, 40), room = cleanText(e.room, 12);
+  if (!first) return null;
+  return { first, last, room, score: Math.round(score * 10) / 10, time, date: String(e.date || ''), plays: Math.max(1, parseInt(e.plays, 10) || 1) };
+}
+function mergeEntry(entries, p, score, time) {
+  const key = playerKey(p);
+  const now = new Date().toISOString();
+  const prev = sanitizeEntry(entries[key]);
+  let improved = true;
+  let rec = { first: p.first, last: p.last, room: p.room, score, time, date: now, plays: 1, lastScore: score };
+  if (prev) {
+    improved = better({ score, time }, prev);
+    rec = improved
+      ? { ...rec, plays: prev.plays + 1 }
+      : { ...prev, plays: prev.plays + 1, lastScore: score, lastDate: now };
+    delete rec.doc; delete rec.key;
+  }
+  entries[key] = rec;
+  return improved;
+}
+
+async function saveToBoard(score, time) {
+  const box = $('#result-save');
+  const p = state.player;
+  if (!p) { box.textContent = ''; return; }
+  box.className = 'save-box';
+  box.textContent = 'กำลังบันทึกคะแนนลงตารางอันดับ…';
+  if (Board.mode === 'pending') {
+    await Promise.race([Board.ready, new Promise(r => setTimeout(r, 15000))]);
+    if (Board.mode === 'pending') Board.toLocal();
+  }
+  let where = 'local', improved, failReason = '';
+  if (Board.mode === 'online' && Board.uid && !Board.readOnly) {
+    try {
+      const ref = Board.db.doc(`${BOARD_COLLECTION}/${Board.uid}`);
+      const snap = await ref.get();
+      const data = snap.exists ? snap.data() : null;
+      const entries = data && data.entries && typeof data.entries === 'object' ? JSON.parse(JSON.stringify(data.entries)) : {};
+      improved = mergeEntry(entries, p, score, time);
+      await ref.set({ entries });
+      where = 'online';
+    } catch (err) {
+      failReason = err && err.code === 'invalid_argument' ? 'บัญชีนี้มีสิทธิ์ดูอย่างเดียว' : 'เชื่อมต่อฐานข้อมูลไม่ได้';
+    }
+  } else if (Board.mode === 'online') {
+    failReason = Board.uid ? 'บัญชีนี้มีสิทธิ์ดูอย่างเดียว' : 'ยังไม่ได้เข้าสู่ระบบ Claude';
+  }
+  if (where === 'local') {
+    const entries = Board.localEntries();
+    improved = mergeEntry(entries, p, score, time);
+    try { localStorage.setItem(LOCAL_BOARD_KEY, JSON.stringify(entries)); } catch (_) {}
+  }
+  // หาอันดับของผู้เล่น (คำนวณจากข้อมูลล่าสุด)
+  if (where === 'online') {
+    const entries = Object.assign({}, Board.docs[Board.uid] || {});
+    mergeEntry(entries, p, score, time);
+    Board.docs = Object.assign({}, Board.docs, { [Board.uid]: entries });
+  }
+  const viewMode = Board.mode;
+  if (where === 'local' && viewMode === 'online') Board.mode = 'local';
+  const rows = Board.rows();
+  Board.mode = viewMode;
+  const idx = rows.findIndex(r => playerKey(r) === playerKey(p));
+  const name = `${p.first} ${p.last} (${p.room})`;
+  box.className = 'save-box ' + (failReason ? 'warn' : 'ok');
+  box.innerHTML = '';
+  const line = document.createElement('span');
+  line.textContent = (where === 'online' ? '✓ บันทึกลงตารางอันดับออนไลน์แล้ว: ' : (failReason ? `คะแนนยังไม่ขึ้นตารางอันดับออนไลน์ (${failReason}) จึงเก็บไว้ในเครื่องนี้แทน — ให้เจ้าของเกมแชร์สิทธิ์ให้บันทึกได้: ` : '✓ บันทึกลงตารางอันดับในเครื่องนี้แล้ว: ')) + name + ' ';
+  box.appendChild(line);
+  if (idx >= 0 && !failReason) {
+    const b = document.createElement('b');
+    b.textContent = `อันดับที่ ${idx + 1} จาก ${rows.length} คน`;
+    box.appendChild(b);
+  }
+  if (improved === false) {
+    const s = document.createElement('span');
+    s.textContent = ' (ตารางยังคงใช้คะแนนที่ดีที่สุดเดิมของคุณ)';
+    box.appendChild(s);
+  }
+  Board.refresh();
+}
+
+function showLeaderboard() {
+  $('#lb-search').value = '';
+  showScreen('screen-leaderboard');
+  renderLeaderboard();
+}
+function computeRanks(rows) {
+  let rank = 0;
+  return rows.map((r, i) => {
+    if (i === 0 || r.score !== rows[i - 1].score || r.time !== rows[i - 1].time) rank = i + 1;
+    return rank;
+  });
+}
+function renderLeaderboard() {
+  const status = $('#lb-status');
+  status.className = 'lb-status ' + Board.mode;
+  const msg = Board.mode === 'pending' ? 'กำลังเชื่อมต่อตารางคะแนน…'
+    : Board.mode === 'online'
+      ? (Board.loaded ? 'ตารางอันดับออนไลน์ — ผู้เล่นทุกคนเห็นตารางเดียวกันและอัปเดตอัตโนมัติ' : 'กำลังโหลดตารางอันดับออนไลน์…')
+      : 'ตารางอันดับในเครื่องนี้ — แสดงคะแนนของทุกคนที่เล่นบนอุปกรณ์/เบราว์เซอร์นี้';
+  status.innerHTML = '<span class="dot"></span>';
+  const txt = document.createElement('span');
+  txt.textContent = msg + (Board.error ? ' · ' + Board.error : '');
+  status.appendChild(txt);
+
+  const all = Board.rows();
+  const ranks = computeRanks(all);
+  // ตัวเลือกห้อง
+  const sel = $('#lb-room');
+  const curRoom = sel.value;
+  const rooms = [...new Set(all.map(r => r.room).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'th', { numeric: true }));
+  sel.innerHTML = '<option value="">ทุกห้อง</option>';
+  rooms.forEach(r => { const o = document.createElement('option'); o.value = r; o.textContent = r; sel.appendChild(o); });
+  sel.value = rooms.includes(curRoom) ? curRoom : '';
+
+  const q = $('#lb-search').value.trim().toLowerCase();
+  const room = sel.value;
+  // อันดับภายในห้องเมื่อกรองห้อง, อันดับรวมเมื่อไม่กรอง
+  let list = all.map((r, i) => ({ r, rank: ranks[i] }));
+  if (room) {
+    const inRoom = all.filter(r => r.room === room);
+    const rr = computeRanks(inRoom);
+    list = inRoom.map((r, i) => ({ r, rank: rr[i] }));
+  }
+  const filtered = q ? list.filter(x => (`${x.r.first} ${x.r.last}`).toLowerCase().includes(q)) : list;
+  const meKey = state.player ? playerKey(state.player) : '';
+
+  // โพเดียม 3 อันดับแรก (ไม่แสดงเมื่อค้นหา)
+  const podium = $('#lb-podium');
+  podium.innerHTML = '';
+  if (!q && list.length) {
+    [0, 1, 2].forEach(i => {
+      const x = list[i];
+      const d = document.createElement('div');
+      d.className = `pod p${i + 1}` + (x ? '' : ' empty');
+      const medal = document.createElement('span'); medal.className = 'medal'; medal.textContent = x ? x.rank : i + 1;
+      const nm = document.createElement('span'); nm.className = 'pod-name'; nm.textContent = x ? `${x.r.first} ${x.r.last}` : '—';
+      const rm = document.createElement('span'); rm.className = 'pod-room'; rm.textContent = x ? x.r.room : 'ว่าง';
+      const sc = document.createElement('span'); sc.className = 'pod-score';
+      sc.innerHTML = x ? `${escapeHTML(fmtScore(x.r.score))}<small>/100</small>` : '';
+      d.append(medal, nm, rm, sc);
+      podium.appendChild(d);
+    });
+  }
+
+  const body = $('#lb-body');
+  body.innerHTML = '';
+  filtered.forEach(({ r, rank }) => {
+    const tr = document.createElement('tr');
+    if (meKey && playerKey(r) === meKey) tr.className = 'me';
+    const td = (cls, text) => { const c = document.createElement('td'); c.className = cls; c.textContent = text; return c; };
+    const nameTd = td('c-name', `${r.first} ${r.last}`);
+    const sub = document.createElement('span'); sub.className = 'sub-room'; sub.textContent = r.room;
+    nameTd.appendChild(sub);
+    const rk = getRank(r.score);
+    const tag = document.createElement('span'); tag.className = 'rank-tag ' + rk.cls; tag.textContent = rk.en;
+    nameTd.appendChild(tag);
+    if (Board.isAdmin && Board.mode === 'online') {
+      const del = document.createElement('button');
+      del.className = 'del-btn'; del.textContent = 'ลบ';
+      del.dataset.doc = r.doc; del.dataset.key = r.key;
+      del.setAttribute('aria-label', `ลบคะแนนของ ${r.first} ${r.last}`);
+      nameTd.appendChild(del);
+    }
+    tr.append(td('c-rank', rank <= 3 ? ['🥇', '🥈', '🥉'][rank - 1] : String(rank)), nameTd, td('c-room', r.room),
+      td('c-score', fmtScore(r.score)), td('c-time', fmtTime(r.time)), td('c-plays', r.plays + ' ครั้ง'));
+    body.appendChild(tr);
+  });
+  $('#lb-empty').classList.toggle('hidden', filtered.length > 0);
+  $('#lb-empty').textContent = list.length ? 'ไม่พบชื่อที่ค้นหา' : 'ยังไม่มีคะแนนในตาราง — มาเป็นคนแรกกันเลย!';
+}
+async function deleteBoardEntry(docId, key) {
+  if (!Board.isAdmin || Board.mode !== 'online' || !docId) return;
+  const entries = Object.assign({}, Board.docs[docId] || {});
+  const e = sanitizeEntry(entries[key]);
+  if (!e) return;
+  // confirm() ใช้ไม่ได้ในกรอบ artifact จึงให้กดซ้ำเพื่อยืนยัน
+  const btn = $(`#lb-body .del-btn[data-doc="${CSS.escape(docId)}"][data-key="${CSS.escape(key)}"]`);
+  if (btn && !btn.dataset.armed) { btn.dataset.armed = '1'; btn.textContent = 'กดอีกครั้งเพื่อลบ'; return; }
+  delete entries[key];
+  try {
+    await Board.db.doc(`${BOARD_COLLECTION}/${docId}`).set({ entries });
+    toast(`ลบคะแนนของ ${e.first} ${e.last} แล้ว`);
+  } catch (err) {
+    toast('ลบไม่ได้: ' + (err && err.code || 'error'));
+  }
+}
+async function copyLeaderboard() {
+  const rows = Board.rows();
+  const ranks = computeRanks(rows);
+  const text = ['อันดับ\tชื่อ\tนามสกุล\tห้อง\tคะแนน\tเวลา\tจำนวนครั้ง']
+    .concat(rows.map((r, i) => [ranks[i], r.first, r.last, r.room, fmtScore(r.score), fmtTime(r.time), r.plays].join('\t'))).join('\n');
+  try { await navigator.clipboard.writeText(text); toast('คัดลอกตารางแล้ว วางใน Excel / Google Sheets ได้เลย'); }
+  catch (_) { toast('คัดลอกไม่ได้ในเบราว์เซอร์นี้'); }
+}
+
 /* ---------------------------------------------------------
    23) เริ่มต้นระบบ
    --------------------------------------------------------- */
@@ -1321,4 +1668,5 @@ document.addEventListener('DOMContentLoaded', () => {
   renderBestScore();
   updateSoundButton();
   bindEvents();
+  Board.init();
 });
