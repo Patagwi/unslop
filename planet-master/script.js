@@ -4,6 +4,13 @@
    ========================================================= */
 'use strict';
 
+/* =========================================================
+   ตั้งค่าตารางอันดับออนไลน์ (Google Sheets)
+   วาง URL ของ Web App ที่ได้จาก Google Apps Script ไว้ในเครื่องหมายคำพูดด้านล่าง
+   (ดูวิธีติดตั้งใน README.md) ถ้าเว้นว่าง จะใช้ตารางในเครื่องแทน
+   ========================================================= */
+const SHEET_API_URL = '';
+
 /* ---------------------------------------------------------
    1) ข้อมูลดาวเคราะห์ (ค่าประมาณจาก NASA Planetary Fact Sheet / NASA Science)
    --------------------------------------------------------- */
@@ -1335,7 +1342,8 @@ function bindEvents() {
    22.5) ลงทะเบียนผู้เล่น
    --------------------------------------------------------- */
 function cleanText(v, max) {
-  return String(v || '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
+  return String(v || '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim()
+    .replace(/^[=+\-@]+/, '').slice(0, max);   // ตรงกับการทำความสะอาดฝั่ง Google Sheets
 }
 function showRegister() {
   let last = state.player;
@@ -1388,7 +1396,8 @@ const playerKey = p => [p.first, p.last, p.room].map(x => String(x).toLowerCase(
    ในเครื่อง: เมื่อเปิดไฟล์ index.html โดยตรง จะเก็บใน localStorage ของเครื่องนั้น
    --------------------------------------------------------- */
 const Board = {
-  mode: 'pending',     // 'pending' | 'online' | 'local'
+  mode: 'pending',     // 'pending' | 'sheet' | 'online' | 'local'
+  sheetRows: [], pollId: null, lastLoad: 0,
   db: null, uid: null, isAdmin: false, readOnly: false,
   docs: {},            // online: docId -> entries
   loaded: false, error: '',
@@ -1396,7 +1405,9 @@ const Board = {
   init() {
     this.ready = (async () => {
       const api = window.claude;
-      if (!api || typeof api.use !== 'function') { this.toLocal(); return; }
+      const inClaude = !!(api && typeof api.use === 'function');
+      if (SHEET_API_URL && !inClaude) { this.mode = 'sheet'; await this.sheetLoad(); return; }
+      if (!inClaude) { this.toLocal(); return; }
       const timeout = ms => new Promise(r => setTimeout(() => r(null), ms));
       const db = await Promise.race([api.use('db').catch(() => null), timeout(15000)]);
       if (!db) { this.toLocal(); return; }
@@ -1415,6 +1426,38 @@ const Board = {
     return this.ready;
   },
   toLocal() { this.mode = 'local'; this.loaded = true; this.refresh(); },
+  // ---- Google Sheets ----
+  async sheetFetch(opts) {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 15000);
+    try {
+      const res = await fetch(SHEET_API_URL, Object.assign({ signal: ctrl.signal, redirect: 'follow', cache: 'no-store' }, opts));
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      if (!data || data.ok !== true) throw new Error((data && data.error) || 'bad_response');
+      return data;
+    } finally { clearTimeout(t); }
+  },
+  async sheetLoad() {
+    try {
+      const data = await this.sheetFetch({ method: 'GET' });
+      this.sheetRows = Array.isArray(data.rows) ? data.rows : [];
+      this.error = '';
+      this.lastLoad = Date.now();
+    } catch (err) {
+      this.error = 'เชื่อมต่อตารางออนไลน์ไม่ได้ กรุณาตรวจสอบอินเทอร์เน็ต';
+    }
+    this.loaded = true;
+    this.refresh();
+  },
+  startPolling() {
+    if (this.mode !== 'sheet' || this.pollId) return;
+    this.pollId = setInterval(() => {
+      if (!$('#screen-leaderboard').classList.contains('active')) { this.stopPolling(); return; }
+      this.sheetLoad();
+    }, 15000);
+  },
+  stopPolling() { clearInterval(this.pollId); this.pollId = null; },
   subscribe() {
     const timer = setTimeout(() => { if (!this.loaded) { this.error = 'ยังเชื่อมต่อฐานข้อมูลไม่ได้ ข้อมูลอาจยังไม่ครบ'; this.refresh(); } }, 10000);
     this.db.collection(BOARD_COLLECTION).onSnapshot(snap => {
@@ -1436,7 +1479,9 @@ const Board = {
   },
   // รวมทุกแถวเป็นรายการเดียว (เก็บผลดีที่สุดของแต่ละคน)
   rows() {
-    const sources = this.mode === 'online' ? this.docs : { local: this.localEntries() };
+    const sources = this.mode === 'online' ? this.docs
+      : this.mode === 'sheet' ? { sheet: Object.fromEntries(this.sheetRows.map((r, i) => ['r' + i, r])) }
+      : { local: this.localEntries() };
     const best = new Map();
     for (const docId in sources) {
       const entries = sources[docId];
@@ -1493,7 +1538,19 @@ async function saveToBoard(score, time) {
     if (Board.mode === 'pending') Board.toLocal();
   }
   let where = 'local', improved, failReason = '';
-  if (Board.mode === 'online' && Board.uid && !Board.readOnly) {
+  if (Board.mode === 'sheet') {
+    try {
+      // ส่งแบบ text/plain เพื่อให้ Google Apps Script รับได้โดยไม่ติด CORS preflight
+      const data = await Board.sheetFetch({ method: 'POST', body: JSON.stringify({ first: p.first, last: p.last, room: p.room, score, time }) });
+      Board.sheetRows = Array.isArray(data.rows) ? data.rows : Board.sheetRows;
+      Board.lastLoad = Date.now();
+      Board.error = '';
+      improved = data.improved;
+      where = 'sheet';
+    } catch (err) {
+      failReason = 'เชื่อมต่ออินเทอร์เน็ตหรือ Google Sheets ไม่ได้';
+    }
+  } else if (Board.mode === 'online' && Board.uid && !Board.readOnly) {
     try {
       const ref = Board.db.doc(`${BOARD_COLLECTION}/${Board.uid}`);
       const snap = await ref.get();
@@ -1520,7 +1577,7 @@ async function saveToBoard(score, time) {
     Board.docs = Object.assign({}, Board.docs, { [Board.uid]: entries });
   }
   const viewMode = Board.mode;
-  if (where === 'local' && viewMode === 'online') Board.mode = 'local';
+  if (where === 'local' && (viewMode === 'online' || viewMode === 'sheet')) Board.mode = 'local';
   const rows = Board.rows();
   Board.mode = viewMode;
   const idx = rows.findIndex(r => playerKey(r) === playerKey(p));
@@ -1528,7 +1585,7 @@ async function saveToBoard(score, time) {
   box.className = 'save-box ' + (failReason ? 'warn' : 'ok');
   box.innerHTML = '';
   const line = document.createElement('span');
-  line.textContent = (where === 'online' ? '✓ บันทึกลงตารางอันดับออนไลน์แล้ว: ' : (failReason ? `คะแนนยังไม่ขึ้นตารางอันดับออนไลน์ (${failReason}) จึงเก็บไว้ในเครื่องนี้แทน — ให้เจ้าของเกมแชร์สิทธิ์ให้บันทึกได้: ` : '✓ บันทึกลงตารางอันดับในเครื่องนี้แล้ว: ')) + name + ' ';
+  line.textContent = (where === 'online' || where === 'sheet' ? '✓ บันทึกลงตารางอันดับออนไลน์แล้ว: ' : (failReason ? `คะแนนยังไม่ขึ้นตารางอันดับออนไลน์ (${failReason}) จึงเก็บไว้ในเครื่องนี้แทน: ` : '✓ บันทึกลงตารางอันดับในเครื่องนี้แล้ว: ')) + name + ' ';
   box.appendChild(line);
   if (idx >= 0 && !failReason) {
     const b = document.createElement('b');
@@ -1547,6 +1604,7 @@ function showLeaderboard() {
   $('#lb-search').value = '';
   showScreen('screen-leaderboard');
   renderLeaderboard();
+  if (Board.mode === 'sheet') { Board.sheetLoad(); Board.startPolling(); }
 }
 function computeRanks(rows) {
   let rank = 0;
@@ -1557,8 +1615,10 @@ function computeRanks(rows) {
 }
 function renderLeaderboard() {
   const status = $('#lb-status');
-  status.className = 'lb-status ' + Board.mode;
+  status.className = 'lb-status ' + (Board.mode === 'sheet' ? 'online' : Board.mode);
   const msg = Board.mode === 'pending' ? 'กำลังเชื่อมต่อตารางคะแนน…'
+    : Board.mode === 'sheet'
+      ? (Board.lastLoad ? 'ตารางอันดับออนไลน์ — ทุกคนที่เล่นเห็นตารางเดียวกัน (รีเฟรชอัตโนมัติทุก 15 วินาที)' : 'กำลังโหลดตารางอันดับออนไลน์…')
     : Board.mode === 'online'
       ? (Board.loaded ? 'ตารางอันดับออนไลน์ — ผู้เล่นทุกคนเห็นตารางเดียวกันและอัปเดตอัตโนมัติ' : 'กำลังโหลดตารางอันดับออนไลน์…')
       : 'ตารางอันดับในเครื่องนี้ — แสดงคะแนนของทุกคนที่เล่นบนอุปกรณ์/เบราว์เซอร์นี้';
