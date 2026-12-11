@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#05060f">
+  <meta name="description" content="จ้าวแห่งดาวเคราะห์ — PLANET MASTER: Solar System Challenge เกมการศึกษาเรื่องดาวเคราะห์และระบบสุริยะ สำหรับนักเรียน ม.4–ม.6">
+  <title>จ้าวแห่งดาวเคราะห์ | PLANET MASTER: Solar System Challenge</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- พื้นหลังอวกาศ: ดวงดาวเคลื่อนไหว + เนบิวลา -->
+  <canvas id="starfield" aria-hidden="true"></canvas>
+  <div class="nebula" aria-hidden="true"></div>
+
+  <!-- HUD แสดงระหว่างเล่นเกม -->
+  <header id="hud" class="hud hidden" aria-label="สถานะภารกิจ">
+    <button class="hud-home icon-btn" data-action="quit" aria-label="กลับหน้าแรก" title="กลับหน้าแรก">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 3 2 12h3v8h6v-6h2v6h6v-8h3z"/></svg>
+    </button>
+    <div class="hud-stage">
+      <span class="hud-label">MISSION</span>
+      <span id="hud-stage-name" class="hud-value">—</span>
+    </div>
+    <div class="hud-progress" aria-label="ความคืบหน้าของเกม">
+      <div class="hud-progress-track"><div id="hud-progress-bar" class="hud-progress-bar"></div></div>
+      <div class="hud-steps">
+        <span class="step" data-step="0">1</span><span class="step" data-step="1">2</span><span class="step" data-step="2">3</span><span class="step" data-step="3">4</span>
+      </div>
+    </div>
+    <div class="hud-stat">
+      <span class="hud-label">SCORE</span>
+      <span class="hud-value"><b id="hud-score">0</b><small>/100</small></span>
+    </div>
+    <div class="hud-stat">
+      <span class="hud-label">TIME</span>
+      <span id="hud-time" class="hud-value mono">00:00</span>
+    </div>
+    <button id="sound-toggle" class="icon-btn" aria-label="เปิด/ปิดเสียง" title="เปิด/ปิดเสียง">
+      <svg class="snd-on" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3 10v4h4l5 5V5L7 10H3zm13.5 2A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>
+      <svg class="snd-off" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3 10v4h4l5 5V5L7 10H3zm18.7-1.3-1.4-1.4L17.6 10l-2.7-2.7-1.4 1.4 2.7 2.7-2.7 2.7 1.4 1.4 2.7-2.7 2.7 2.7 1.4-1.4-2.7-2.7z"/></svg>
+    </button>
+  </header>
+
+  <main id="app">
+
+    <!-- ===================== หน้า 1: MAIN MENU ===================== -->
+    <section id="screen-home" class="screen active" aria-labelledby="game-title">
+      <div class="home-layout">
+        <div class="home-copy">
+          <p class="kicker">SOLAR SYSTEM CHALLENGE · ม.4–ม.6</p>
+          <h1 id="game-title" class="game-title">
+            <span class="title-th">จ้าวแห่งดาวเคราะห์</span>
+            <span class="title-en">PLANET MASTER</span>
+            <span class="title-sub">Solar System Challenge</span>
+          </h1>
+          <p class="home-lead">ออกเดินทางผ่าน 4 ภารกิจ พิสูจน์ความรู้เรื่องดาวเคราะห์ทั้ง 8 ดวง แล้วคว้าตำแหน่ง “จ้าวแห่งดาวเคราะห์”</p>
+
+          <nav class="menu" aria-label="เมนูหลัก">
+            <button class="btn btn-primary btn-lg" data-action="start">
+              <span class="btn-en">START GAME</span><span class="btn-th">เริ่มเกม</span>
+            </button>
+            <button class="btn btn-ghost" data-goto="screen-howto">
+              <span class="btn-en">HOW TO PLAY</span><span class="btn-th">วิธีการเล่น</span>
+            </button>
+            <button class="btn btn-ghost" data-goto="screen-knowledge">
+              <span class="btn-en">PLANET KNOWLEDGE</span><span class="btn-th">สารานุกรมดาวเคราะห์</span>
+            </button>
+            <button class="btn btn-ghost" data-goto="screen-credit">
+              <span class="btn-en">CREDIT</span><span class="btn-th">ข้อมูลผู้จัดทำ</span>
+            </button>
+          </nav>
+
+          <div id="best-score-box" class="best-box">
+            <span class="best-label">HIGH SCORE · คะแนนสูงสุด</span>
+            <span id="best-score-text" class="best-value">ยังไม่มีสถิติ</span>
+          </div>
+        </div>
+
+        <div class="home-visual" aria-hidden="true">
+          <div id="orbit-system" class="orbit-system">
+            <div class="sun"></div>
+            <!-- วงโคจรสร้างด้วย JavaScript -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== หน้า 2: HOW TO PLAY ===================== -->
+    <section id="screen-howto" class="screen" aria-labelledby="howto-title">
+      <div class="panel panel-wide">
+        <p class="kicker">BRIEFING</p>
+        <h2 id="howto-title" class="section-title">HOW TO PLAY <span>วิธีการเล่น</span></h2>
+
+        <ol class="rules">
+          <li><b>ผ่านภารกิจทั้งหมด 4 ด่าน</b> ตามลำดับ ต้องทำด่านก่อนหน้าให้เสร็จก่อนจึงจะปลดล็อกด่านถัดไป</li>
+          <li><b>แต่ละด่านเป็นกิจกรรมเกี่ยวกับดาวเคราะห์และดาราศาสตร์</b> ทั้งการเรียงลำดับ การจับคู่ และการตอบคำถาม</li>
+          <li><b>ได้รับคะแนนตามความถูกต้อง</b> ส่งคำตอบได้ครั้งเดียวต่อข้อ กดซ้ำไม่ได้คะแนนเพิ่ม</li>
+          <li><b>เมื่อตอบผิด</b> ระบบจะแสดงคำตอบที่ถูกต้องพร้อมคำอธิบายทางวิทยาศาสตร์</li>
+          <li><b>เมื่อทำครบทุกด่าน</b> ระบบจะรวมคะแนน แสดงเวลาที่ใช้ และประเมินระดับของคุณ</li>
+          <li><b>คะแนนเต็มทั้งหมด 100 คะแนน</b> คะแนนสูงสุดจะถูกบันทึกไว้ในเครื่องของคุณ</li>
+        </ol>
+
+        <div class="mission-grid">
+          <div class="mission-card m1"><span class="m-no">01</span><h3>PLANET ORDER</h3><p>ลากและวางดาวเคราะห์ 8 ดวงให้เรียงจากใกล้ไปไกลดวงอาทิตย์</p><span class="m-pts">20 คะแนน</span></div>
+          <div class="mission-card m2"><span class="m-no">02</span><h3>PLANET MATCHING</h3><p>จับคู่ชื่อดาวเคราะห์กับลักษณะเด่นที่ถูกต้อง</p><span class="m-pts">20 คะแนน</span></div>
+          <div class="mission-card m3"><span class="m-no">03</span><h3>ASTRONOMY QUIZ</h3><p>ตอบคำถามปรนัย 4 ตัวเลือก จำนวน 10 ข้อ</p><span class="m-pts">30 คะแนน</span></div>
+          <div class="mission-card m4"><span class="m-no">04</span><h3>FINAL CHALLENGE</h3><p>โจทย์วิเคราะห์และคำนวณ ใช้เหตุผลทางวิทยาศาสตร์</p><span class="m-pts">30 คะแนน</span></div>
+        </div>
+
+        <div class="tips">
+          <p><b>เคล็ดลับการลากวาง:</b> ลากด้วยเมาส์หรือนิ้วได้เลย หรือ <b>แตะเลือก</b> ชิ้นแรกแล้ว <b>แตะ</b> ตำแหน่งปลายทางก็ได้เช่นกัน</p>
+        </div>
+
+        <div class="actions">
+          <button class="btn btn-ghost" data-goto="screen-home"><span class="btn-en">BACK TO HOME</span><span class="btn-th">กลับหน้าแรก</span></button>
+          <button class="btn btn-primary" data-action="start"><span class="btn-en">START GAME</span><span class="btn-th">เริ่มเกม</span></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== หน้า 3: PLANET KNOWLEDGE ===================== -->
+    <section id="screen-knowledge" class="screen" aria-labelledby="knowledge-title">
+      <div class="panel panel-wide">
+        <p class="kicker">DATABASE</p>
+        <h2 id="knowledge-title" class="section-title">PLANET KNOWLEDGE <span>สารานุกรมดาวเคราะห์</span></h2>
+        <p class="section-lead">แตะที่ดาวเคราะห์แต่ละดวงเพื่อดูข้อมูลโดยละเอียด เรียงจากดวงที่อยู่ใกล้ดวงอาทิตย์ที่สุด</p>
+        <div id="planet-grid" class="planet-grid"></div>
+        <p class="data-note">ข้อมูลเป็นค่าประมาณจาก NASA Planetary Fact Sheet และ NASA Science · ระยะเวลาเป็นหน่วยวัน/ปีของโลก</p>
+        <div class="actions">
+          <button class="btn btn-ghost" data-goto="screen-home"><span class="btn-en">BACK TO HOME</span><span class="btn-th">กลับหน้าแรก</span></button>
+          <button class="btn btn-primary" data-action="start"><span class="btn-en">START GAME</span><span class="btn-th">เริ่มเกม</span></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== CREDIT ===================== -->
+    <section id="screen-credit" class="screen" aria-labelledby="credit-title">
+      <div class="panel">
+        <p class="kicker">CREW</p>
+        <h2 id="credit-title" class="section-title">CREDIT <span>ข้อมูลผู้จัดทำ</span></h2>
+
+        <!-- แก้ไขข้อมูลผู้จัดทำได้ที่ส่วนนี้ -->
+        <div class="credit-block">
+          <h3>ผู้จัดทำ</h3>
+          <dl class="credit-list">
+            <dt>ชื่อผู้จัดทำ</dt><dd>(ใส่ชื่อ–นามสกุล)</dd>
+            <dt>ชั้น / ห้อง</dt><dd>(ใส่ชั้นเรียน)</dd>
+            <dt>โรงเรียน</dt><dd>(ใส่ชื่อโรงเรียน)</dd>
+            <dt>ครูที่ปรึกษา</dt><dd>(ใส่ชื่อครูที่ปรึกษา)</dd>
+          </dl>
+          <p class="muted">รายวิชา: วิทยาศาสตร์โลกและอวกาศ ระดับชั้นมัธยมศึกษาตอนปลาย (ม.4–ม.6)</p>
+        </div>
+
+        <div class="credit-block">
+          <h3>แหล่งอ้างอิงความรู้ทางดาราศาสตร์</h3>
+          <ul class="ref-list">
+            <li>NASA Science — Solar System Exploration: <span class="mono">science.nasa.gov/solar-system</span></li>
+            <li>NASA Goddard Space Flight Center — Planetary Fact Sheet: <span class="mono">nssdc.gsfc.nasa.gov/planetary/factsheet</span></li>
+            <li>International Astronomical Union (IAU) — Resolution B5 (2006) นิยามของดาวเคราะห์</li>
+            <li>สถาบันวิจัยดาราศาสตร์แห่งชาติ (องค์การมหาชน) — NARIT: <span class="mono">narit.or.th</span></li>
+            <li>สถาบันส่งเสริมการสอนวิทยาศาสตร์และเทคโนโลยี (สสวท.) — หนังสือเรียนรายวิชาเพิ่มเติม วิทยาศาสตร์โลกและอวกาศ</li>
+          </ul>
+        </div>
+
+        <div class="credit-block">
+          <h3>เทคโนโลยี</h3>
+          <p class="muted">HTML5 · CSS3 · JavaScript (ไม่ใช้ไลบรารีภายนอก) · ภาพดาวเคราะห์ทั้งหมดวาดด้วย CSS · ฟอนต์ Kanit และ Orbitron จาก Google Fonts</p>
+        </div>
+
+        <div class="actions">
+          <button class="btn btn-ghost" data-goto="screen-home"><span class="btn-en">BACK TO HOME</span><span class="btn-th">กลับหน้าแรก</span></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== MISSION MAP ===================== -->
+    <section id="screen-map" class="screen" aria-labelledby="map-title">
+      <div class="panel panel-wide">
+        <p class="kicker">MISSION CONTROL</p>
+        <h2 id="map-title" class="section-title">MISSION MAP <span>แผนที่ภารกิจ</span></h2>
+        <p class="section-lead">ทำภารกิจตามลำดับ ภารกิจถัดไปจะปลดล็อกเมื่อทำภารกิจก่อนหน้าเสร็จ</p>
+        <div id="map-list" class="map-list"></div>
+      </div>
+    </section>
+
+    <!-- ===================== ด่าน 1: PLANET ORDER ===================== -->
+    <section id="screen-stage1" class="screen stage" aria-labelledby="s1-title">
+      <div class="panel panel-wide">
+        <div class="stage-head">
+          <span class="stage-badge">MISSION 01 · 20 คะแนน</span>
+          <h2 id="s1-title" class="section-title">PLANET ORDER <span>เรียงลำดับดาวเคราะห์</span></h2>
+          <p class="section-lead">ลากและวางดาวเคราะห์ (หรือแตะ 2 ดวงเพื่อสลับตำแหน่ง) ให้เรียงจาก <b>ใกล้ดวงอาทิตย์ที่สุด</b> ไป <b>ไกลที่สุด</b></p>
+        </div>
+
+        <div class="order-track">
+          <div class="order-sun" aria-hidden="true"><span>SUN</span></div>
+          <div id="order-list" class="order-list" role="list"></div>
+          <div class="order-far" aria-hidden="true">FAR →</div>
+        </div>
+
+        <div id="s1-feedback" class="feedback hidden" role="status" aria-live="polite"></div>
+
+        <div class="actions">
+          <button id="s1-submit" class="btn btn-primary"><span class="btn-en">SUBMIT ANSWER</span><span class="btn-th">ส่งคำตอบ</span></button>
+          <button id="s1-next" class="btn btn-primary hidden"><span class="btn-en">CONTINUE</span><span class="btn-th">ไปต่อ</span></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== ด่าน 2: PLANET MATCHING ===================== -->
+    <section id="screen-stage2" class="screen stage" aria-labelledby="s2-title">
+      <div class="panel panel-wide">
+        <div class="stage-head">
+          <span class="stage-badge">MISSION 02 · 20 คะแนน</span>
+          <h2 id="s2-title" class="section-title">PLANET MATCHING <span>จับคู่ข้อมูลดาวเคราะห์</span></h2>
+          <p class="section-lead">ลากชื่อดาวเคราะห์ไปวางในช่องคุณสมบัติที่ถูกต้อง หรือแตะเลือกดาวเคราะห์แล้วแตะช่องที่ต้องการ (แตะช่องที่วางแล้วเพื่อนำออก)</p>
+        </div>
+
+        <div class="match-layout">
+          <div id="match-pool" class="match-pool" aria-label="ดาวเคราะห์ที่ยังไม่ได้จับคู่"></div>
+          <div id="match-list" class="match-list"></div>
+        </div>
+
+        <div id="s2-feedback" class="feedback hidden" role="status" aria-live="polite"></div>
+
+        <div class="actions">
+          <button id="s2-reset" class="btn btn-ghost"><span class="btn-en">RESET</span><span class="btn-th">ล้างคำตอบ</span></button>
+          <button id="s2-submit" class="btn btn-primary"><span class="btn-en">SUBMIT ANSWER</span><span class="btn-th">ส่งคำตอบ</span></button>
+          <button id="s2-next" class="btn btn-primary hidden"><span class="btn-en">CONTINUE</span><span class="btn-th">ไปต่อ</span></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== ด่าน 3 และ 4: QUIZ ===================== -->
+    <section id="screen-quiz" class="screen stage" aria-labelledby="quiz-title">
+      <div class="panel quiz-panel">
+        <div class="stage-head">
+          <span id="quiz-badge" class="stage-badge">MISSION 03 · 30 คะแนน</span>
+          <h2 id="quiz-title" class="section-title">ASTRONOMY QUIZ <span>ตอบคำถามดาราศาสตร์</span></h2>
+        </div>
+
+        <div class="quiz-meta">
+          <span id="quiz-count" class="quiz-count">ข้อ 1/10</span>
+          <span id="quiz-topic" class="quiz-topic">หัวข้อ</span>
+          <span id="quiz-stage-score" class="quiz-stage-score">0/30</span>
+        </div>
+        <div class="quiz-progress"><div id="quiz-progress-bar"></div></div>
+
+        <div id="quiz-context" class="quiz-context hidden"></div>
+        <h3 id="quiz-question" class="quiz-question">คำถาม</h3>
+        <div id="quiz-choices" class="quiz-choices" role="radiogroup" aria-labelledby="quiz-question"></div>
+
+        <div id="quiz-feedback" class="feedback hidden" role="status" aria-live="polite"></div>
+
+        <div class="actions">
+          <button id="quiz-confirm" class="btn btn-primary" disabled><span class="btn-en">CONFIRM ANSWER</span><span class="btn-th">ยืนยันคำตอบ</span></button>
+          <button id="quiz-next" class="btn btn-primary hidden"><span class="btn-en">NEXT QUESTION</span><span class="btn-th">ข้อถัดไป</span></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== ผ่านด่าน ===================== -->
+    <section id="screen-clear" class="screen" aria-labelledby="clear-title">
+      <div class="panel clear-panel">
+        <p class="kicker">MISSION COMPLETE</p>
+        <h2 id="clear-title" class="section-title">ภารกิจสำเร็จ</h2>
+        <div class="clear-score">
+          <span id="clear-score" class="big-num">0</span><span id="clear-max" class="big-max">/20</span>
+        </div>
+        <p id="clear-msg" class="clear-msg"></p>
+        <div class="clear-total">คะแนนสะสม: <b id="clear-total">0</b>/100</div>
+        <div class="actions">
+          <button id="clear-next" class="btn btn-primary"><span class="btn-en">NEXT MISSION</span><span class="btn-th">ภารกิจถัดไป</span></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== ผ่านภารกิจสุดท้าย (หน้าพิเศษ) ===================== -->
+    <section id="screen-victory" class="screen" aria-labelledby="victory-title">
+      <div class="victory">
+        <div class="victory-burst" aria-hidden="true"></div>
+        <div class="victory-planet" aria-hidden="true"></div>
+        <p class="kicker">FINAL CHALLENGE CLEARED</p>
+        <h2 id="victory-title" class="victory-title">MISSION ACCOMPLISHED</h2>
+        <p class="victory-sub">คุณพิชิตภารกิจทั้ง 4 ด่านของระบบสุริยะสำเร็จแล้ว!</p>
+        <button id="victory-next" class="btn btn-primary btn-lg"><span class="btn-en">VIEW RESULTS</span><span class="btn-th">ดูผลลัพธ์</span></button>
+      </div>
+    </section>
+
+    <!-- ===================== RESULT ===================== -->
+    <section id="screen-result" class="screen" aria-labelledby="result-title">
+      <div class="panel panel-wide result-panel">
+        <p class="kicker">MISSION REPORT</p>
+        <h2 id="result-title" class="section-title">RESULT <span>สรุปผล</span></h2>
+
+        <div class="result-top">
+          <div class="score-ring" id="score-ring" style="--p:0">
+            <div class="score-ring-inner">
+              <span id="result-total" class="ring-num">0</span>
+              <span class="ring-max">/100</span>
+              <span id="result-percent" class="ring-pct">0%</span>
+            </div>
+          </div>
+          <div class="rank-box">
+            <span class="rank-label">RANK</span>
+            <span id="result-rank-en" class="rank-en">SPACE ROOKIE</span>
+            <span id="result-rank-th" class="rank-th">นักเริ่มต้นสำรวจอวกาศ</span>
+            <p id="result-msg" class="rank-msg"></p>
+            <div id="new-record" class="new-record hidden">NEW HIGH SCORE · ทำลายสถิติ!</div>
+          </div>
+        </div>
+
+        <div class="result-stats">
+          <div class="stat"><span class="stat-label">เวลาที่ใช้</span><span id="result-time" class="stat-value mono">00:00</span></div>
+          <div class="stat"><span class="stat-label">คะแนนสูงสุดที่บันทึกไว้</span><span id="result-best" class="stat-value">—</span></div>
+        </div>
+
+        <div id="result-breakdown" class="breakdown"></div>
+
+        <div class="actions">
+          <button class="btn btn-ghost" data-action="home"><span class="btn-en">BACK TO HOME</span><span class="btn-th">กลับหน้าแรก</span></button>
+          <button class="btn btn-primary" data-action="start"><span class="btn-en">PLAY AGAIN</span><span class="btn-th">เล่นใหม่</span></button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal: รายละเอียดดาวเคราะห์ -->
+  <div id="planet-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pm-name">
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card planet-detail">
+      <button class="icon-btn modal-close" data-close aria-label="ปิด">✕</button>
+      <div class="pd-head">
+        <div id="pm-visual" class="pd-visual"></div>
+        <div>
+          <span id="pm-order" class="pd-order">ลำดับที่ 1 จากดวงอาทิตย์</span>
+          <h3 id="pm-name" class="pd-name">ดาวพุธ</h3>
+          <span id="pm-en" class="pd-en">MERCURY</span>
+          <span id="pm-type" class="pd-type"></span>
+        </div>
+      </div>
+      <div id="pm-body" class="pd-body"></div>
+      <div class="pd-nav">
+        <button id="pm-prev" class="btn btn-ghost btn-sm"><span class="btn-en">← PREV</span></button>
+        <button id="pm-next" class="btn btn-ghost btn-sm"><span class="btn-en">NEXT →</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: ยืนยันออกจากเกม -->
+  <div id="confirm-modal" class="modal hidden" role="alertdialog" aria-modal="true" aria-labelledby="cm-title">
+    <div class="modal-backdrop" data-cancel></div>
+    <div class="modal-card confirm-card">
+      <h3 id="cm-title">ออกจากภารกิจ?</h3>
+      <p>คะแนนและความคืบหน้าของรอบนี้จะถูกยกเลิก (คะแนนสูงสุดที่บันทึกไว้จะยังคงอยู่)</p>
+      <div class="actions">
+        <button class="btn btn-ghost" data-cancel><span class="btn-en">CANCEL</span><span class="btn-th">เล่นต่อ</span></button>
+        <button id="cm-ok" class="btn btn-danger"><span class="btn-en">QUIT</span><span class="btn-th">ออกจากเกม</span></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="script.js"></script>
+</body>
+</html>
