@@ -9,8 +9,21 @@
 const SHEET_NAME = 'Leaderboard';
 const HEADERS = ['key', 'first', 'last', 'room', 'score', 'time_ms', 'plays', 'last_score', 'updated'];
 
+// ใช้ชีตที่สคริปต์ผูกอยู่ ถ้าสร้างสคริปต์แยก (ไม่ได้สร้างจากเมนูในชีต) จะสร้างชีตใหม่ชื่อ "PLANET MASTER Scores" ใน Google Drive ให้เอง
+function getSpreadsheet_() {
+  let ss = null;
+  try { ss = SpreadsheetApp.getActiveSpreadsheet(); } catch (err) { ss = null; }
+  if (ss) return ss;
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('SHEET_ID');
+  if (id) return SpreadsheetApp.openById(id);
+  ss = SpreadsheetApp.create('PLANET MASTER Scores');
+  props.setProperty('SHEET_ID', ss.getId());
+  return ss;
+}
+
 function getSheet_() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = getSpreadsheet_();
   let sh = ss.getSheetByName(SHEET_NAME);
   if (!sh) {
     sh = ss.insertSheet(SHEET_NAME);
@@ -53,10 +66,19 @@ function json_(obj) {
 }
 
 function doGet() {
-  return json_({ ok: true, rows: readRows_(getSheet_()) });
+  try {
+    const sh = getSheet_();
+    return json_({ ok: true, sheet: sh.getParent().getName(), rows: readRows_(sh) });
+  } catch (err) {
+    return json_({ ok: false, error: 'server: ' + err });
+  }
 }
 
 function doPost(e) {
+  try { return handlePost_(e); } catch (err) { return json_({ ok: false, error: 'server: ' + err }); }
+}
+
+function handlePost_(e) {
   let d;
   try { d = JSON.parse(e.postData.contents); } catch (err) { return json_({ ok: false, error: 'bad_json' }); }
   const first = clean_(d.first, 40), last = clean_(d.last, 40), room = clean_(d.room, 12);

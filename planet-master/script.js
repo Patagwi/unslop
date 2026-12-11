@@ -9,6 +9,8 @@
    วาง URL ของ Web App ที่ได้จาก Google Apps Script ไว้ในเครื่องหมายคำพูดด้านล่าง
    (ดูวิธีติดตั้งใน README.md) ถ้าเว้นว่าง จะใช้ตารางในเครื่องแทน
    ========================================================= */
+// ลิงก์เว็บไซต์ของเกม (GitHub Pages) ใช้แนะนำผู้เล่นที่เปิดจากลิงก์ Claude ให้ไปเล่นที่ลิงก์ที่บันทึกคะแนนออนไลน์ได้
+const PUBLIC_GAME_URL = 'https://patagwi.github.io/unslop/planet-master/';
 const SHEET_API_URL = 'https://script.google.com/macros/s/AKfycbwl3YzmwvDPAKHDJXCn44PV1fl9T_wl0uBAuShzI1LN63uREGrjpKJHeN6NXS610ARy/exec';
 
 /* ---------------------------------------------------------
@@ -1431,10 +1433,21 @@ const Board = {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 15000);
     try {
-      const res = await fetch(SHEET_API_URL, Object.assign({ signal: ctrl.signal, redirect: 'follow', cache: 'no-store' }, opts));
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const data = await res.json();
-      if (!data || data.ok !== true) throw new Error((data && data.error) || 'bad_response');
+      let res;
+      try {
+        res = await fetch(SHEET_API_URL, Object.assign({ signal: ctrl.signal, redirect: 'follow', cache: 'no-store' }, opts));
+      } catch (err) {
+        throw new Error(err && err.name === 'AbortError'
+          ? 'Google Sheets ตอบช้าเกินไป ลองใหม่อีกครั้ง'
+          : 'เข้าถึง Web App ไม่ได้ — ตรวจว่าตั้ง Who has access เป็น Anyone แล้ว Deploy เป็น New version และอินเทอร์เน็ตใช้งานได้');
+      }
+      if (!res.ok) throw new Error('Web App ตอบกลับ HTTP ' + res.status + ' — ตรวจ URL /exec และการ Deploy');
+      const text = await res.text();
+      let data;
+      try { data = JSON.parse(text); } catch (_) {
+        throw new Error('Web App ตอบกลับเป็นหน้าเว็บแทนข้อมูล — สคริปต์ยังไม่ได้ Deploy โค้ดล่าสุด หรือยังไม่ได้ตั้ง Who has access เป็น Anyone');
+      }
+      if (!data || data.ok !== true) throw new Error('สคริปต์แจ้งข้อผิดพลาด: ' + cleanText((data && data.error) || 'unknown', 160));
       return data;
     } finally { clearTimeout(t); }
   },
@@ -1445,7 +1458,8 @@ const Board = {
       this.error = '';
       this.lastLoad = Date.now();
     } catch (err) {
-      this.error = 'เชื่อมต่อตารางออนไลน์ไม่ได้ กรุณาตรวจสอบอินเทอร์เน็ต';
+      this.error = 'เชื่อมต่อตารางออนไลน์ไม่ได้: ' + (err && err.message || err);
+      console.warn('[PLANET MASTER] leaderboard load failed:', err);
     }
     this.loaded = true;
     this.refresh();
@@ -1548,7 +1562,8 @@ async function saveToBoard(score, time) {
       improved = data.improved;
       where = 'sheet';
     } catch (err) {
-      failReason = 'เชื่อมต่ออินเทอร์เน็ตหรือ Google Sheets ไม่ได้';
+      failReason = (err && err.message) || 'เชื่อมต่อ Google Sheets ไม่ได้';
+      console.warn('[PLANET MASTER] save failed:', err);
     }
   } else if (Board.mode === 'online' && Board.uid && !Board.readOnly) {
     try {
@@ -1565,6 +1580,7 @@ async function saveToBoard(score, time) {
   } else if (Board.mode === 'online') {
     failReason = Board.uid ? 'บัญชีนี้มีสิทธิ์ดูอย่างเดียว' : 'ยังไม่ได้เข้าสู่ระบบ Claude';
   }
+  if (failReason && Board.mode === 'online' && PUBLIC_GAME_URL) failReason += ` — เล่นที่ ${PUBLIC_GAME_URL} เพื่อบันทึกคะแนนออนไลน์`;
   if (where === 'local') {
     const entries = Board.localEntries();
     improved = mergeEntry(entries, p, score, time);
@@ -1615,16 +1631,18 @@ function computeRanks(rows) {
 }
 function renderLeaderboard() {
   const status = $('#lb-status');
-  status.className = 'lb-status ' + (Board.mode === 'sheet' ? 'online' : Board.mode);
+  status.className = 'lb-status ' + (Board.mode === 'sheet' ? (Board.error ? 'local' : 'online') : Board.mode);
   const msg = Board.mode === 'pending' ? 'กำลังเชื่อมต่อตารางคะแนน…'
     : Board.mode === 'sheet'
-      ? (Board.lastLoad ? 'ตารางอันดับออนไลน์ — ทุกคนที่เล่นเห็นตารางเดียวกัน (รีเฟรชอัตโนมัติทุก 15 วินาที)' : 'กำลังโหลดตารางอันดับออนไลน์…')
+      ? (Board.lastLoad ? 'ตารางอันดับออนไลน์ — ทุกคนที่เล่นเห็นตารางเดียวกัน (รีเฟรชอัตโนมัติทุก 15 วินาที)'
+        : Board.error ? '⚠ ตารางอันดับออนไลน์ยังใช้งานไม่ได้' : 'กำลังโหลดตารางอันดับออนไลน์…')
     : Board.mode === 'online'
       ? (Board.loaded ? 'ตารางอันดับออนไลน์ — ผู้เล่นทุกคนเห็นตารางเดียวกันและอัปเดตอัตโนมัติ' : 'กำลังโหลดตารางอันดับออนไลน์…')
       : 'ตารางอันดับในเครื่องนี้ — แสดงคะแนนของทุกคนที่เล่นบนอุปกรณ์/เบราว์เซอร์นี้';
+  const claudeNote = Board.mode === 'online' && PUBLIC_GAME_URL ? ` · ตารางรวมของทุกคนอยู่ที่ ${PUBLIC_GAME_URL}` : '';
   status.innerHTML = '<span class="dot"></span>';
   const txt = document.createElement('span');
-  txt.textContent = msg + (Board.error ? ' · ' + Board.error : '');
+  txt.textContent = msg + claudeNote + (Board.error ? ' · ' + Board.error : '');
   status.appendChild(txt);
 
   const all = Board.rows();
