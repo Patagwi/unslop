@@ -9,7 +9,7 @@
    วาง URL ของ Web App ที่ได้จาก Google Apps Script ไว้ในเครื่องหมายคำพูดด้านล่าง
    (ดูวิธีติดตั้งใน README.md) ถ้าเว้นว่าง จะใช้ตารางในเครื่องแทน
    ========================================================= */
-const SHEET_API_URL = '';
+const SHEET_API_URL = 'https://script.google.com/macros/s/AKfycbwl3YzmwvDPAKHDJXCn44PV1fl9T_wl0uBAuShzI1LN63uREGrjpKJHeN6NXS610ARy/exec';
 
 /* ---------------------------------------------------------
    1) ข้อมูลดาวเคราะห์ (ค่าประมาณจาก NASA Planetary Fact Sheet / NASA Science)
